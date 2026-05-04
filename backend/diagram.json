@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "author": "Praveen Kumar",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-breadboard-mini",
+      "id": "bb1",
+      "top": 104.2,
+      "left": -79.2,
+      "attrs": { "color": "#eeefed" }
+    },
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 38.4, "left": 158.44, "attrs": {} },
+    { "type": "wokwi-pir-motion-sensor", "id": "pir1", "top": -44, "left": -103.38, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht1", "top": -66.9, "left": 33, "attrs": {} },
+    {
+      "type": "wokwi-led",
+      "id": "led1",
+      "top": 92.4,
+      "left": -130.6,
+      "attrs": { "color": "red" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 195.4,
+      "left": -135.25,
+      "rotate": 270,
+      "attrs": { "value": "220000" }
+    }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "esp:3V3", "bb1:15t.e", "red", [ "h-47.85", "v96", "h-48" ] ],
+    [ "dht1:VCC", "bb1:15t.c", "red", [ "v38.4", "h9.6", "v48" ] ],
+    [ "pir1:VCC", "bb1:15t.a", "red", [ "v28.8", "h134.4" ] ],
+    [ "esp:GND.1", "bb1:10t.e", "black", [ "h-47.85", "v-19.2", "h-96", "v0" ] ],
+    [ "dht1:GND", "bb1:10t.d", "black", [ "v96", "h-57.6" ] ],
+    [ "pir1:GND", "bb1:10t.c", "black", [ "v38.4", "h66.94", "v48" ] ],
+    [ "pir1:OUT", "esp:27", "green", [ "v19.2", "h163.06", "v86.4", "h48", "v9.6" ] ],
+    [ "dht1:SDA", "esp:4", "green", [ "v9.6", "h76.9", "v-38.4", "h144", "v163.2" ] ],
+    [ "led1:A", "r1:2", "green", [ "v0" ] ],
+    [ "r1:1", "esp:2", "green", [ "h0", "v38.4", "h384", "v-9.6" ] ],
+    [ "led1:C", "bb1:10t.a", "black", [ "v28.8", "h-28.4", "v-67.2", "h134.4", "v19.2" ] ]
+  ],
+  "dependencies": {}
+}

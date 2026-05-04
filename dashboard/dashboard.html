@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Agentic AI — Smart Lighting Dashboard</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:        #0a0e1a;
+    --bg2:       #111827;
+    --bg3:       #1a2235;
+    --border:    #1e2d45;
+    --teal:      #00d4aa;
+    --teal-dim:  #00d4aa22;
+    --blue:      #4a9eff;
+    --blue-dim:  #4a9eff22;
+    --amber:     #f5a623;
+    --amber-dim: #f5a62322;
+    --purple:    #a78bfa;
+    --purple-dim:#a78bfa22;
+    --red:       #ff5f5f;
+    --green:     #4ade80;
+    --text:      #e2e8f0;
+    --muted:     #64748b;
+    --font-mono: 'Space Mono', monospace;
+    --font-body: 'DM Sans', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.3;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrap { position: relative; z-index: 1; padding: 24px; max-width: 1400px; margin: 0 auto; }
+
+  /* ── Header ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 28px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--teal);
+    box-shadow: 0 0 12px var(--teal);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+  .logo h1 { font-family: var(--font-mono); font-size: 15px; letter-spacing: 2px; color: var(--teal); }
+  .logo p  { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  #conn-status {
+    font-family: var(--font-mono); font-size: 11px; padding: 6px 14px;
+    border-radius: 20px; border: 1px solid var(--muted); color: var(--muted);
+    transition: all .4s;
+  }
+  #conn-status.connected { border-color: var(--teal); color: var(--teal); box-shadow: 0 0 10px var(--teal-dim); }
+
+  /* ── Main grid ── */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-rows: auto auto auto;
+    gap: 16px;
+  }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before {
+    content: ''; position: absolute;
+    top: 0; left: 0; right: 0; height: 2px;
+    border-radius: 12px 12px 0 0;
+  }
+  .card.teal::before  { background: var(--teal); box-shadow: 0 0 20px var(--teal); }
+  .card.blue::before  { background: var(--blue); box-shadow: 0 0 20px var(--blue); }
+  .card.amber::before { background: var(--amber); box-shadow: 0 0 20px var(--amber); }
+  .card.purple::before{ background: var(--purple); box-shadow: 0 0 20px var(--purple); }
+  .card.green::before { background: var(--green); box-shadow: 0 0 20px var(--green); }
+  .card.red::before   { background: var(--red); box-shadow: 0 0 20px var(--red); }
+
+  .card-label {
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 2px;
+    color: var(--muted); margin-bottom: 14px; text-transform: uppercase;
+  }
+  .card-title { font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 8px; }
+
+  /* ── Sensor card ── */
+  .sensor-row {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .sensor-label { font-size: 12px; color: var(--muted); }
+  .sensor-val {
+    font-family: var(--font-mono); font-size: 26px; font-weight: 700;
+    transition: color .4s;
+  }
+  .sensor-unit { font-size: 12px; color: var(--muted); margin-left: 4px; }
+
+  /* ── Motion indicator ── */
+  .motion-ring {
+    width: 80px; height: 80px; border-radius: 50%;
+    border: 2px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    margin: 0 auto 10px;
+    transition: all .4s;
+    position: relative;
+  }
+  .motion-ring.active {
+    border-color: var(--teal);
+    box-shadow: 0 0 30px var(--teal-dim), inset 0 0 20px var(--teal-dim);
+  }
+  .motion-ring.active::after {
+    content: ''; position: absolute; inset: -8px;
+    border-radius: 50%; border: 1px solid var(--teal);
+    opacity: .4; animation: ripple 1.5s infinite;
+  }
+  @keyframes ripple { 0%{transform:scale(1);opacity:.4} 100%{transform:scale(1.4);opacity:0} }
+  .motion-text { font-family: var(--font-mono); font-size: 11px; text-align: center; }
+
+  /* ── State machine ── */
+  .states { display: flex; gap: 8px; margin-bottom: 16px; }
+  .state-pill {
+    flex: 1; padding: 8px 4px; text-align: center;
+    border-radius: 8px; border: 1px solid var(--border);
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 1px;
+    color: var(--muted); transition: all .4s;
+  }
+  .state-pill.idle.active    { background: var(--blue-dim);   border-color: var(--blue);   color: var(--blue);   box-shadow: 0 0 12px var(--blue-dim); }
+  .state-pill.active-s.active{ background: var(--teal-dim);   border-color: var(--teal);   color: var(--teal);   box-shadow: 0 0 12px var(--teal-dim); }
+  .state-pill.waiting.active { background: var(--amber-dim);  border-color: var(--amber);  color: var(--amber);  box-shadow: 0 0 12px var(--amber-dim); }
+  .state-arrow { color: var(--muted); align-self: center; font-size: 12px; }
+
+  .transition-log { font-family: var(--font-mono); font-size: 11px; color: var(--muted); line-height: 1.8; }
+  .transition-log span { color: var(--teal); }
+
+  /* ── LED brightness ── */
+  .led-visual {
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+  }
+  .led-bulb {
+    width: 70px; height: 70px; border-radius: 50%;
+    background: #1a2235; border: 2px solid var(--border);
+    transition: all .6s ease;
+    position: relative;
+  }
+  .led-bulb.on {
+    background: radial-gradient(circle, #fffde7 0%, #f5a623 40%, #f5a62344 80%, transparent 100%);
+    border-color: var(--amber);
+    box-shadow: 0 0 40px #f5a62388, 0 0 80px #f5a62333;
+  }
+  .led-bar-wrap {
+    width: 100%; background: var(--bg3); border-radius: 4px; height: 8px; overflow: hidden;
+  }
+  .led-bar {
+    height: 100%; width: 0%; border-radius: 4px;
+    background: linear-gradient(90deg, var(--amber), #fffde7);
+    transition: width .6s ease;
+    box-shadow: 0 0 8px var(--amber);
+  }
+  .led-pct { font-family: var(--font-mono); font-size: 28px; font-weight: 700; color: var(--amber); }
+  .led-label { font-size: 11px; color: var(--muted); }
+
+  /* ── Comfort + time ── */
+  .comfort-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .comfort-box {
+    background: var(--bg3); border-radius: 8px; padding: 12px;
+    border: 1px solid var(--border); text-align: center; transition: all .4s;
+  }
+  .comfort-box.active { border-color: var(--purple); box-shadow: 0 0 12px var(--purple-dim); }
+  .comfort-box .cb-val { font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--purple); }
+  .comfort-box .cb-label { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  /* ── Confidence meter ── */
+  .conf-wrap { margin-bottom: 16px; }
+  .conf-bar-bg { background: var(--bg3); border-radius: 4px; height: 6px; overflow: hidden; margin-top: 6px; }
+  .conf-bar { height: 100%; border-radius: 4px; background: var(--teal); transition: width .4s; }
+  .conf-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .conf-val { font-family: var(--font-mono); font-size: 11px; color: var(--teal); }
+  .conf-gate { font-size: 10px; color: var(--muted); margin-top: 8px; text-align: center; }
+  .conf-gate span { color: var(--red); font-family: var(--font-mono); }
+
+  /* ── LTM readings table ── */
+  .ltm-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .ltm-table th {
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 1px;
+    color: var(--muted); text-align: left; padding: 4px 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .ltm-table td { padding: 5px 6px; color: var(--text); font-family: var(--font-mono); font-size: 10px; }
+  .ltm-table tr:nth-child(even) td { background: var(--bg3); }
+  .ltm-table td.teal  { color: var(--teal); }
+  .ltm-table td.amber { color: var(--amber); }
+  .ltm-table td.blue  { color: var(--blue); }
+
+  /* ── Event log ── */
+  .log-wrap { max-height: 180px; overflow-y: auto; }
+  .log-wrap::-webkit-scrollbar { width: 4px; }
+  .log-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  .log-entry {
+    font-family: var(--font-mono); font-size: 10px; line-height: 1.9;
+    border-bottom: 1px solid var(--border); padding: 4px 0;
+    animation: fadeIn .3s ease;
+  }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(-4px)} to{opacity:1;transform:none} }
+  .log-time { color: var(--muted); margin-right: 8px; }
+  .log-motion   { color: var(--teal); }
+  .log-no-motion{ color: var(--blue); }
+  .log-light-on { color: var(--amber); }
+  .log-light-off{ color: var(--muted); }
+  .log-agent    { color: var(--purple); }
+
+  /* ── Watchdog timer ── */
+  .watchdog-wrap { text-align: center; }
+  .watchdog-circle {
+    width: 100px; height: 100px; border-radius: 50%;
+    border: 3px solid var(--border);
+    margin: 0 auto 12px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    position: relative; transition: border-color .4s;
+  }
+  .watchdog-circle.counting { border-color: var(--amber); }
+  .watchdog-circle svg {
+    position: absolute; top: -3px; left: -3px;
+    width: 106px; height: 106px;
+    transform: rotate(-90deg);
+  }
+  .watchdog-circle svg circle {
+    fill: none; stroke: var(--amber); stroke-width: 3;
+    stroke-dasharray: 314; stroke-dashoffset: 314;
+    stroke-linecap: round; transition: stroke-dashoffset .5s linear;
+  }
+  .watchdog-secs { font-family: var(--font-mono); font-size: 22px; font-weight: 700; color: var(--amber); }
+  .watchdog-label { font-size: 10px; color: var(--muted); }
+  .watchdog-status { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+
+  /* ── Span helpers ── */
+  .span2 { grid-column: span 2; }
+  .span3 { grid-column: span 3; }
+
+  /* ── Brightness policy table ── */
+  .policy-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .policy-table th {
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 1px;
+    color: var(--muted); text-align: center; padding: 5px 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .policy-table td {
+    padding: 5px 4px; text-align: center;
+    font-family: var(--font-mono); font-size: 10px;
+    border-bottom: 1px solid var(--border); transition: all .4s;
+  }
+  .policy-table tr.active-row td {
+    background: var(--amber-dim); color: var(--amber);
+    border-color: var(--amber);
+  }
+  .policy-table td.period { color: var(--blue); }
+  .policy-table td.comfort { color: var(--purple); }
+  .policy-table td.brightness { color: var(--amber); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="logo">
+      <div class="logo-dot" id="live-dot"></div>
+      <div>
+        <h1>AGENTIC AI — SMART LIGHTING</h1>
+        <p>Live agent dashboard · Wokwi ESP32 + HiveMQ + Python Agents</p>
+      </div>
+    </div>
+    <div id="conn-status">● CONNECTING...</div>
+  </header>
+
+  <div class="grid">
+
+    <!-- 1. SENSOR DATA -->
+    <div class="card teal">
+      <div class="card-label">01 · Sensor layer</div>
+      <div class="sensor-row">
+        <div>
+          <div class="sensor-label">Temperature</div>
+          <div><span class="sensor-val" id="val-temp" style="color:var(--teal)">--</span><span class="sensor-unit">°C</span></div>
+        </div>
+        <div style="text-align:right">
+          <div class="sensor-label">Humidity</div>
+          <div><span class="sensor-val" id="val-hum" style="color:var(--blue)">--</span><span class="sensor-unit">%</span></div>
+        </div>
+      </div>
+      <div style="height:1px;background:var(--border);margin-bottom:14px"></div>
+      <div class="card-label" style="margin-bottom:10px">Motion sensor (PIR · GPIO 27)</div>
+      <div class="motion-ring" id="motion-ring">
+        <div style="font-family:var(--font-mono);font-size:10px;color:var(--muted)" id="motion-icon">OFF</div>
+      </div>
+      <div class="motion-text" id="motion-text" style="color:var(--muted)">No motion detected</div>
+      <div style="font-family:var(--font-mono);font-size:10px;color:var(--muted);text-align:center;margin-top:6px">Topic: home/sensors/environment</div>
+    </div>
+
+    <!-- 2. STATE MACHINE -->
+    <div class="card blue">
+      <div class="card-label">02 · Lighting agent — state machine</div>
+      <div class="states">
+        <div class="state-pill idle" id="state-idle">IDLE</div>
+        <div class="state-arrow">→</div>
+        <div class="state-pill active-s" id="state-active">ACTIVE</div>
+        <div class="state-arrow">→</div>
+        <div class="state-pill waiting" id="state-waiting">WAITING</div>
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:12px">
+        <b style="color:var(--blue)">IDLE</b> = light off, waiting ·
+        <b style="color:var(--teal)">ACTIVE</b> = motion, light on ·
+        <b style="color:var(--amber)">WAITING</b> = countdown to off
+      </div>
+      <div class="card-label" style="margin-bottom:6px">Recent transitions</div>
+      <div class="transition-log" id="transition-log">
+        <div style="color:var(--muted)">Waiting for events...</div>
+      </div>
+    </div>
+
+    <!-- 3. LED OUTPUT -->
+    <div class="card amber">
+      <div class="card-label">03 · LED actuator output (GPIO 2)</div>
+      <div class="led-visual">
+        <div class="led-bulb" id="led-bulb"></div>
+        <div class="led-pct"><span id="led-pct-val">0</span>%</div>
+        <div class="led-label" id="led-label">Light is OFF</div>
+        <div style="width:100%">
+          <div class="led-bar-wrap"><div class="led-bar" id="led-bar"></div></div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px">
+            <span>0%</span><span>PWM brightness</span><span>100%</span>
+          </div>
+        </div>
+        <div style="font-family:var(--font-mono);font-size:10px;color:var(--muted)">
+          Topic: home/actuators/light
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. CONFIDENCE + COMFORT -->
+    <div class="card purple">
+      <div class="card-label">04 · Sensor agent — perception</div>
+      <div class="card-label" style="margin-bottom:6px">Confidence score</div>
+      <div class="conf-wrap">
+        <div class="conf-row">
+          <span>Event trust level</span>
+          <span class="conf-val" id="conf-val">0.00</span>
+        </div>
+        <div class="conf-bar-bg"><div class="conf-bar" id="conf-bar" style="width:0%"></div></div>
+        <div class="conf-gate">Gate threshold: <span>0.60</span> · Events below this are ignored</div>
+      </div>
+      <div class="card-label" style="margin-bottom:8px">Context analysis</div>
+      <div class="comfort-grid">
+        <div class="comfort-box" id="cb-comfort">
+          <div class="cb-val" id="comfort-val">--</div>
+          <div class="cb-label">Comfort level</div>
+        </div>
+        <div class="comfort-box" id="cb-period">
+          <div class="cb-val" id="period-val">--</div>
+          <div class="cb-label">Time period</div>
+        </div>
+        <div class="comfort-box" id="cb-hist">
+          <div class="cb-val" id="hist-val">--°C</div>
+          <div class="cb-label">LTM avg (this hour)</div>
+        </div>
+        <div class="comfort-box" id="cb-event">
+          <div class="cb-val" id="event-val">--</div>
+          <div class="cb-label">Event type</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. WATCHDOG TIMER -->
+    <div class="card amber" style="display:flex;flex-direction:column;align-items:center;justify-content:center">
+      <div class="card-label" style="text-align:center">05 · Watchdog timer</div>
+      <div class="watchdog-circle" id="watchdog-circle">
+        <svg viewBox="0 0 106 106">
+          <circle id="watchdog-arc" cx="53" cy="53" r="50"/>
+        </svg>
+        <div class="watchdog-secs" id="watchdog-secs">--</div>
+        <div class="watchdog-label">seconds</div>
+      </div>
+      <div class="watchdog-status" id="watchdog-status">Idle — light is off</div>
+      <div style="font-size:10px;color:var(--muted);margin-top:8px;text-align:center">
+        Timeout: 300s · Checks every 10s<br>Turns off light if no motion
+      </div>
+    </div>
+
+    <!-- 6. BRIGHTNESS POLICY -->
+    <div class="card green">
+      <div class="card-label">06 · Decision policy — brightness table</div>
+      <table class="policy-table" id="policy-table">
+        <thead>
+          <tr>
+            <th>TIME PERIOD</th>
+            <th>COMFORT</th>
+            <th>BRIGHTNESS</th>
+            <th>PWM</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-period="night"     data-comfort="any">        <td class="period">night</td>     <td class="comfort">any</td>         <td class="brightness">20%</td>  <td>51</td></tr>
+          <tr data-period="morning"   data-comfort="any">        <td class="period">morning</td>   <td class="comfort">any</td>         <td class="brightness">40%</td>  <td>102</td></tr>
+          <tr data-period="afternoon" data-comfort="comfortable"><td class="period">afternoon</td> <td class="comfort">comfortable</td> <td class="brightness">50%</td>  <td>127</td></tr>
+          <tr data-period="afternoon" data-comfort="warm">       <td class="period">afternoon</td> <td class="comfort">warm</td>        <td class="brightness">65%</td>  <td>166</td></tr>
+          <tr data-period="afternoon" data-comfort="hot">        <td class="period">afternoon</td> <td class="comfort">hot</td>         <td class="brightness">80%</td>  <td>204</td></tr>
+          <tr data-period="afternoon" data-comfort="very_hot">   <td class="period">afternoon</td> <td class="comfort">very_hot</td>    <td class="brightness">95%</td>  <td>242</td></tr>
+          <tr data-period="evening"   data-comfort="comfortable"><td class="period">evening</td>   <td class="comfort">comfortable</td> <td class="brightness">55%</td>  <td>140</td></tr>
+          <tr data-period="evening"   data-comfort="warm">       <td class="period">evening</td>   <td class="comfort">warm</td>        <td class="brightness">70%</td>  <td>178</td></tr>
+          <tr data-period="evening"   data-comfort="hot">        <td class="period">evening</td>   <td class="comfort">hot</td>         <td class="brightness">85%</td>  <td>217</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 7. LTM MEMORY LOG (span 2) -->
+    <div class="card teal span2">
+      <div class="card-label">07 · Long term memory (LTM) — recent sensor readings stored in SQLite</div>
+      <table class="ltm-table">
+        <thead>
+          <tr>
+            <th>TIME</th>
+            <th>TEMP °C</th>
+            <th>HUMIDITY %</th>
+            <th>MOTION</th>
+            <th>EVENT</th>
+            <th>COMFORT</th>
+            <th>PERIOD</th>
+          </tr>
+        </thead>
+        <tbody id="ltm-body">
+          <tr><td colspan="7" style="color:var(--muted);text-align:center">Waiting for data...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 8. LIVE EVENT LOG (span 3) -->
+    <div class="card blue span3">
+      <div class="card-label">08 · Live event log — all MQTT messages in real time</div>
+      <div class="log-wrap" id="event-log">
+        <div class="log-entry"><span class="log-time">--:--:--</span><span style="color:var(--muted)">Connecting to HiveMQ broker...</span></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ── MQTT connection to HiveMQ (WebSocket) ─────────────────────
+const BROKER   = 'wss://b89840b25a1a4ec595b4f31d1b09fea3.s1.eu.hivemq.cloud:8884/mqtt';
+const MQTT_USER = 'Pragyatmika';
+const MQTT_PASS = 'Pragyatmika1';
+
+const TOPIC_SENSOR = 'home/sensors/environment';
+const TOPIC_EVENTS = 'home/agents/events';
+const TOPIC_LIGHT  = 'home/actuators/light';
+
+const client = mqtt.connect(BROKER, {
+  username: MQTT_USER,
+  password: MQTT_PASS,
+  clientId: 'Dashboard-' + Math.random().toString(16).slice(2, 8),
+  reconnectPeriod: 3000,
+});
+
+// ── State ─────────────────────────────────────────────────────
+let agentState    = 'idle';
+let lastMotionTs  = null;
+let watchdogTimer = null;
+let ltmRows       = [];
+
+// ── MQTT events ───────────────────────────────────────────────
+client.on('connect', () => {
+  document.getElementById('conn-status').textContent = '● CONNECTED';
+  document.getElementById('conn-status').classList.add('connected');
+  addLog('system', 'Connected to HiveMQ Cloud broker');
+  client.subscribe([TOPIC_SENSOR, TOPIC_EVENTS, TOPIC_LIGHT]);
+});
+
+client.on('error', (e) => addLog('system', 'Connection error: ' + e.message));
+client.on('reconnect', () => addLog('system', 'Reconnecting...'));
+
+client.on('message', (topic, payload) => {
+  const msg = payload.toString();
+  let data;
+  try { data = JSON.parse(msg); } catch(e) { return; }
+
+  if (topic === TOPIC_SENSOR)  handleSensor(data);
+  if (topic === TOPIC_EVENTS)  handleEvent(data);
+  if (topic === TOPIC_LIGHT)   handleLight(data);
+});
+
+// ── Handle raw sensor data ────────────────────────────────────
+function handleSensor(d) {
+  const motion = d.motion === 1;
+  const temp   = parseFloat(d.temperature).toFixed(1);
+  const hum    = parseFloat(d.humidity).toFixed(1);
+
+  document.getElementById('val-temp').textContent = temp;
+  document.getElementById('val-hum').textContent  = hum;
+
+  const ring = document.getElementById('motion-ring');
+  const icon = document.getElementById('motion-icon');
+  const txt  = document.getElementById('motion-text');
+
+  if (motion) {
+    ring.classList.add('active');
+    icon.textContent = 'ON';
+    icon.style.color = 'var(--teal)';
+    txt.textContent  = 'Motion detected!';
+    txt.style.color  = 'var(--teal)';
+    addLog('motion', `Sensor → motion=1  temp=${temp}°C  hum=${hum}%`);
+  } else {
+    ring.classList.remove('active');
+    icon.textContent = 'OFF';
+    icon.style.color = 'var(--muted)';
+    txt.textContent  = 'No motion detected';
+    txt.style.color  = 'var(--muted)';
+    addLog('no-motion', `Sensor → motion=0  temp=${temp}°C  hum=${hum}%`);
+  }
+}
+
+// ── Handle named event from sensor agent ─────────────────────
+function handleEvent(d) {
+  const conf    = parseFloat(d.confidence || 0);
+  const comfort = d.comfort_level || '--';
+  const period  = d.time_period   || '--';
+  const evtype  = d.event_type    || '--';
+  const hist    = d.context?.historical_avg;
+
+  // Confidence meter
+  document.getElementById('conf-val').textContent     = conf.toFixed(2);
+  document.getElementById('conf-bar').style.width     = (conf * 100) + '%';
+  document.getElementById('comfort-val').textContent  = comfort;
+  document.getElementById('period-val').textContent   = period;
+  document.getElementById('hist-val').textContent     = hist ? hist + '°C' : 'building...';
+  document.getElementById('event-val').textContent    = evtype === 'motion_detected' ? 'MOTION' : 'NO MOTION';
+
+  // Animate comfort boxes
+  ['cb-comfort','cb-period','cb-hist','cb-event'].forEach(id => {
+    const el = document.getElementById(id);
+    el.classList.add('active');
+    setTimeout(() => el.classList.remove('active'), 600);
+  });
+
+  // Update state machine
+  if (evtype === 'motion_detected') {
+    setAgentState('active');
+    lastMotionTs = Date.now();
+    startWatchdog();
+  } else {
+    if (agentState === 'active') setAgentState('waiting');
+  }
+
+  // Highlight policy row
+  highlightPolicy(period, comfort);
+
+  // LTM row
+  const temp = d.context?.temperature || '--';
+  const hum  = d.context?.humidity    || '--';
+  addLtmRow(temp, hum, evtype === 'motion_detected' ? 1 : 0, evtype, comfort, period);
+
+  addLog('agent', `Agent event → ${evtype} | comfort=${comfort} | period=${period} | conf=${conf.toFixed(2)}`);
+}
+
+// ── Handle light command from lighting agent ──────────────────
+function handleLight(d) {
+  const cmd = d.command;
+  const pct = d.brightness || 0;
+
+  const bulb  = document.getElementById('led-bulb');
+  const bar   = document.getElementById('led-bar');
+  const pctEl = document.getElementById('led-pct-val');
+  const label = document.getElementById('led-label');
+
+  if (cmd === 'ON') {
+    bulb.classList.add('on');
+    bar.style.width       = pct + '%';
+    pctEl.textContent     = pct;
+    label.textContent     = `Light is ON — ${pct}% brightness`;
+    addLog('light-on', `Light → ON  brightness=${pct}%`);
+  } else {
+    bulb.classList.remove('on');
+    bar.style.width       = '0%';
+    pctEl.textContent     = '0';
+    label.textContent     = 'Light is OFF';
+    setAgentState('idle');
+    stopWatchdog();
+    addLog('light-off', 'Light → OFF  (timeout or no motion)');
+  }
+}
+
+// ── State machine UI ──────────────────────────────────────────
+function setAgentState(state) {
+  const prev = agentState;
+  agentState = state;
+
+  ['idle','active','waiting'].forEach(s => {
+    document.getElementById('state-' + (s === 'active' ? 'active' : s))
+      ?.classList.remove('active');
+  });
+  document.getElementById(
+    state === 'active' ? 'state-active' :
+    state === 'waiting' ? 'state-waiting' : 'state-idle'
+  )?.classList.add('active');
+
+  if (prev !== state) {
+    const map = { idle:'IDLE', active:'ACTIVE', waiting:'WAITING' };
+    addTransition(`${map[prev]} → ${map[state]}`);
+  }
+}
+
+function addTransition(text) {
+  const log = document.getElementById('transition-log');
+  const now = new Date().toLocaleTimeString();
+  const div = document.createElement('div');
+  div.innerHTML = `<span style="color:var(--muted)">${now}</span>  <span>${text}</span>`;
+  if (log.children.length === 1 && log.children[0].style.color === 'var(--muted)') {
+    log.innerHTML = '';
+  }
+  log.prepend(div);
+  if (log.children.length > 6) log.lastChild.remove();
+}
+
+// ── Watchdog timer UI ─────────────────────────────────────────
+function startWatchdog() {
+  document.getElementById('watchdog-circle').classList.add('counting');
+  document.getElementById('watchdog-status').textContent = 'Counting down...';
+  if (watchdogTimer) clearInterval(watchdogTimer);
+  watchdogTimer = setInterval(updateWatchdog, 1000);
+}
+
+function stopWatchdog() {
+  if (watchdogTimer) { clearInterval(watchdogTimer); watchdogTimer = null; }
+  document.getElementById('watchdog-circle').classList.remove('counting');
+  document.getElementById('watchdog-secs').textContent  = '--';
+  document.getElementById('watchdog-status').textContent = 'Idle — light is off';
+  document.getElementById('watchdog-arc').style.strokeDashoffset = '314';
+}
+
+function updateWatchdog() {
+  if (!lastMotionTs || agentState === 'idle') return;
+  const elapsed = Math.floor((Date.now() - lastMotionTs) / 1000);
+  const remaining = Math.max(0, 300 - elapsed);
+  document.getElementById('watchdog-secs').textContent = remaining;
+
+  const progress = Math.min(elapsed / 300, 1);
+  const offset   = 314 - (314 * progress);
+  document.getElementById('watchdog-arc').style.strokeDashoffset = offset;
+
+  if (agentState === 'waiting') {
+    document.getElementById('watchdog-status').textContent =
+      `${elapsed}s elapsed · waiting for motion`;
+  } else {
+    document.getElementById('watchdog-status').textContent = 'Motion active — timer reset';
+  }
+}
+
+// ── Policy table highlight ────────────────────────────────────
+function highlightPolicy(period, comfort) {
+  document.querySelectorAll('#policy-table tbody tr').forEach(row => {
+    row.classList.remove('active-row');
+    const rp = row.dataset.period;
+    const rc = row.dataset.comfort;
+    if (rp === period && (rc === comfort || rc === 'any')) {
+      row.classList.add('active-row');
+    }
+  });
+}
+
+// ── LTM table ─────────────────────────────────────────────────
+function addLtmRow(temp, hum, motion, event, comfort, period) {
+  const now = new Date().toLocaleTimeString();
+  ltmRows.unshift({ now, temp, hum, motion, event, comfort, period });
+  if (ltmRows.length > 8) ltmRows.pop();
+
+  const tbody = document.getElementById('ltm-body');
+  tbody.innerHTML = ltmRows.map(r => `
+    <tr>
+      <td class="blue">${r.now}</td>
+      <td class="teal">${r.temp}</td>
+      <td class="blue">${r.hum}</td>
+      <td style="color:${r.motion ? 'var(--teal)' : 'var(--muted)'}">${r.motion ? '1 ✓' : '0'}</td>
+      <td style="color:${r.event === 'motion_detected' ? 'var(--teal)' : 'var(--muted)'}">${r.event}</td>
+      <td class="amber">${r.comfort}</td>
+      <td class="blue">${r.period}</td>
+    </tr>
+  `).join('');
+}
+
+// ── Event log ─────────────────────────────────────────────────
+function addLog(type, text) {
+  const log = document.getElementById('event-log');
+  const now = new Date().toLocaleTimeString();
+  const cls = {
+    motion:    'log-motion',
+    'no-motion':'log-no-motion',
+    'light-on': 'log-light-on',
+    'light-off':'log-light-off',
+    agent:      'log-agent',
+    system:     '',
+  }[type] || '';
+
+  const div = document.createElement('div');
+  div.className = 'log-entry';
+  div.innerHTML = `<span class="log-time">${now}</span><span class="${cls}">${text}</span>`;
+  log.prepend(div);
+  if (log.children.length > 30) log.lastChild.remove();
+}
+
+// Boot state
+setAgentState('idle');
+</script>
+</body>
+</html>
